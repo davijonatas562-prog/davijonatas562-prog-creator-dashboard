@@ -137,3 +137,16 @@ test("Instagram: comentários + marcações; token expirado vira mensagem clara"
   await assert.rejects(instagramConnector.collect({ profile, config: metaConfig, secrets: metaSecrets, since }), /Reconecte/);
   assert.match(instagramConnector.missingConfig({}, false) ?? "", /Conecte/);
 });
+
+test("Meta OAuth: usa config_id quando o app é do tipo Login para Empresas", async () => {
+  process.env.META_APP_ID = "123";
+  const { metaAuthUrl } = await import("../src/lib/connectors/meta-oauth-url");
+  let u = new URL(metaAuthUrl("https://x.ex/cb", "st"));
+  assert.ok(u.searchParams.get("scope")?.includes("instagram_manage_comments"));
+  assert.equal(u.searchParams.get("config_id"), null);
+  process.env.META_CONFIG_ID = "999";
+  u = new URL(metaAuthUrl("https://x.ex/cb", "st"));
+  assert.equal(u.searchParams.get("config_id"), "999");
+  assert.equal(u.searchParams.get("scope"), null);
+  delete process.env.META_CONFIG_ID;
+});
