@@ -29,6 +29,8 @@ export interface ConnectorContext {
   config: Record<string, unknown>;
   secrets: Record<string, unknown> | null;
   since: Date;
+  /** Grava segredos atualizados (ex.: token renovado). Fornecido pelo motor de coleta. */
+  saveSecrets?: (secrets: Record<string, unknown>) => Promise<void>;
 }
 
 export interface Connector {

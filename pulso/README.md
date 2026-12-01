@@ -127,7 +127,7 @@ Segurança:
 | Busca de notícias | API GNews (plano comercial) | `GNEWS_API_KEY` |
 | YouTube | YouTube Data API v3: vídeos que citam o perfil + comentários públicos | `YOUTUBE_API_KEY` |
 | Facebook | Graph API: comentários nos posts da Página do político | App da Meta (`META_APP_ID`, `META_APP_SECRET`) + login do dono |
-| Instagram | Graph API: comentários nos posts + publicações que marcaram o perfil | Conta profissional ligada à Página + mesmo app da Meta |
+| Instagram | Login direto do Instagram (sem Página) ou via Página: comentários nos posts (+ marcações via Página) | Conta profissional + `INSTAGRAM_APP_ID`/`INSTAGRAM_APP_SECRET` (ou o app da Meta via Página) |
 | X, TikTok, Threads, Reddit | Indisponíveis: sem acesso comercial oficial no momento | — |
 
 - O **Google News RSS não é usado**: seus termos permitem apenas uso pessoal e não comercial.

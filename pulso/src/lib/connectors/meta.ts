@@ -1,5 +1,6 @@
 import { fetchJson } from "./http";
 import { ConnectorError, type Connector, type RawMention } from "./types";
+import { IG_GRAPH, igAccountsFromConfig, isInstagramLoginConfigured, refreshIfNeeded, type IgToken } from "./instagram-login";
 
 /**
  * Instagram e Facebook via Graph API oficial da Meta.
@@ -100,12 +101,61 @@ export const facebookConnector: Connector = {
   },
 };
 
+async function collectViaInstagramLogin(
+  igUserId: string,
+  secrets: Record<string, unknown> | null,
+  since: Date,
+  saveSecrets?: (s: Record<string, unknown>) => Promise<void>,
+): Promise<RawMention[]> {
+  const tokens = (secrets?.ig ?? {}) as Record<string, IgToken>;
+  let t = tokens[igUserId];
+  if (!t) throw new ConnectorError("Instagram sem autorização. Reconecte a conta.");
+  const renewed = await refreshIfNeeded(t);
+  if (renewed) {
+    t = renewed;
+    await saveSecrets?.({ ...(secrets ?? {}), ig: { ...tokens, [igUserId]: renewed } });
+  }
+  const ig = async <T,>(path: string, params: Record<string, string>) => {
+    const d = await fetchJson<T & { error?: { message?: string; code?: number } }>(`${IG_GRAPH}/${path}?${new URLSearchParams({ ...params, access_token: t.token })}`);
+    if (d.error) throw new ConnectorError(d.error.code === 190 ? "A autorização do Instagram expirou. Reconecte a conta." : `Instagram: ${d.error.message ?? "erro"}`);
+    return d;
+  };
+  const media = await ig<Paged<IgMedia>>("me/media", { fields: "id,timestamp,permalink,comments_count", limit: "20" });
+  const out: RawMention[] = [];
+  await Promise.all(
+    (media.data ?? [])
+      .filter((m) => (m.comments_count ?? 0) > 0)
+      .slice(0, 12)
+      .map(async (m) => {
+        const c = await ig<Paged<IgComment>>(`${m.id}/comments`, { fields: "id,text,timestamp,like_count", limit: "50" });
+        for (const x of c.data ?? []) {
+          if (!x.text || new Date(x.timestamp) < since) continue;
+          out.push({
+            externalId: `comment:${x.id}`,
+            url: m.permalink ?? null,
+            authorName: null,
+            content: x.text.slice(0, 2000),
+            contentType: "comment",
+            publishedAt: new Date(x.timestamp),
+            reach: null,
+            engagement: x.like_count ?? null,
+            relevance: 0.6,
+          });
+        }
+      }),
+  );
+  return out;
+}
+
 export const instagramConnector: Connector = {
   id: "instagram",
-  missingSetup: () => (isMetaConfigured() ? null : "Falta configurar o app da Meta (META_APP_ID e META_APP_SECRET)."),
+  missingSetup: () =>
+    isMetaConfigured() || isInstagramLoginConfigured() ? null : "Falta configurar o app da Meta (INSTAGRAM_APP_ID/INSTAGRAM_APP_SECRET ou META_APP_ID/META_APP_SECRET).",
   missingConfig: (config, hasSecrets) =>
-    accountsFromConfig(config).some((a) => a.igUserId) && hasSecrets ? null : "Conecte a conta profissional do Instagram (ligada à Página do Facebook).",
-  async collect({ profile, config, secrets, since }) {
+    hasSecrets && (igAccountsFromConfig(config).length || accountsFromConfig(config).some((a) => a.igUserId)) ? null : "Conecte a conta profissional do Instagram.",
+  async collect({ profile, config, secrets, since, saveSecrets }) {
+    const direct = igAccountsFromConfig(config).find((a) => a.profileId === profile.id);
+    if (direct) return collectViaInstagramLogin(direct.igUserId, secrets, since, saveSecrets);
     const acc = accountsFromConfig(config).find((a) => a.profileId === profile.id && a.igUserId);
     if (!acc) return [];
     const token = tokenFor(secrets, acc.pageId);

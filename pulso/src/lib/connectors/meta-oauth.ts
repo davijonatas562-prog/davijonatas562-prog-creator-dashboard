@@ -1,18 +1,8 @@
 import "server-only";
 import { fetchJson } from "./http";
-import { GRAPH, GRAPH_VERSION, META_SCOPES } from "./meta";
+import { GRAPH } from "./meta";
+export { metaAuthUrl } from "./meta-oauth-url";
 import { ConnectorError } from "./types";
-
-export function metaAuthUrl(redirectUri: string, state: string) {
-  const p = new URLSearchParams({
-    client_id: process.env.META_APP_ID!,
-    redirect_uri: redirectUri,
-    state,
-    scope: META_SCOPES.join(","),
-    response_type: "code",
-  });
-  return `https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth?${p}`;
-}
 
 export interface MetaPage {
   pageId: string;

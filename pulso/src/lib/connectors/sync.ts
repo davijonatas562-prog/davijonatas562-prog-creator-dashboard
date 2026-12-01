@@ -87,7 +87,15 @@ export async function syncOrganization(orgId: string, trigger: "manual" | "cron"
       let error: string | null = null;
       for (const profile of queries) {
         try {
-          const items = await connector.collect({ profile, config: conn.config ?? {}, secrets, since });
+          const items = await connector.collect({
+            profile,
+            config: conn.config ?? {},
+            secrets,
+            since,
+            saveSecrets: async (s) => {
+              await admin.from("connection_secrets").upsert({ connection_id: conn.id, organization_id: orgId, secrets: s, updated_at: new Date().toISOString() });
+            },
+          });
           found += items.length;
           if (!items.length) continue;
           const rows = items.map((m) => ({

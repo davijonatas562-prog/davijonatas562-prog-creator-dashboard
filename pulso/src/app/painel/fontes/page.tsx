@@ -7,8 +7,9 @@ import { SOURCES } from "@/lib/connectors/catalog";
 import { CONNECTORS, UNAVAILABLE_REASON } from "@/lib/connectors/registry";
 import { feedsFromConfig } from "@/lib/connectors/rss";
 import { accountsFromConfig, isMetaConfigured } from "@/lib/connectors/meta";
+import { igAccountsFromConfig, isInstagramLoginConfigured } from "@/lib/connectors/instagram-login";
 import type { ConnectionStatus, SourceId } from "@/lib/types";
-import { disconnectMeta, saveFeeds, saveMetaAccounts, setSourceEnabled, syncNow } from "./actions";
+import { disconnectInstagramAccount, disconnectMeta, saveFeeds, saveMetaAccounts, setSourceEnabled, syncNow } from "./actions";
 
 export const metadata: Metadata = { title: "Fontes de monitoramento" };
 export const maxDuration = 60;
@@ -53,9 +54,11 @@ export default async function SourcesPage() {
       metaConfigured={isMetaConfigured()}
       metaPages={metaPages}
       metaAccounts={metaAccounts}
+      igLoginConfigured={isInstagramLoginConfigured()}
+      igAccounts={igAccountsFromConfig(byId.get("instagram")?.config ?? {})}
       canEdit={canEdit(ctx.org.role)}
       maxSources={(plan?.max_sources as number | null) ?? null}
-      actions={{ setEnabled: setSourceEnabled, saveFeeds, saveMetaAccounts, disconnectMeta, syncNow }}
+      actions={{ setEnabled: setSourceEnabled, saveFeeds, saveMetaAccounts, disconnectMeta, syncNow, disconnectInstagram: disconnectInstagramAccount }}
     />
   );
 }
