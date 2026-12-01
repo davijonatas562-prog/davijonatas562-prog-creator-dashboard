@@ -49,7 +49,26 @@ export interface SourcesActions {
   saveMetaAccounts: (mapping: { profileId: string; pageId: string }[]) => Promise<ActionResult>;
   disconnectMeta: () => Promise<ActionResult>;
   syncNow: (sourceId?: string) => Promise<ActionResult>;
+  disconnectInstagram?: (igUserId: string) => Promise<ActionResult>;
 }
+
+export interface IgAccountRow {
+  profileId: string;
+  igUserId: string;
+  username: string;
+}
+
+const IG_MESSAGES: Record<string, [string, "success" | "error"]> = {
+  ok: ["Instagram conectado. Toque em “Coletar agora” para buscar os comentários.", "success"],
+  pessoal: ["Essa conta do Instagram é pessoal. Mude para conta profissional (Criador ou Empresa) no app do Instagram e conecte de novo.", "error"],
+  cancelado: ["A autorização foi cancelada no Instagram.", "error"],
+  estado: ["A autorização expirou ou veio de outra aba. Tente de novo.", "error"],
+  permissao: ["Apenas proprietários e administradores podem conectar contas.", "error"],
+  config: ["O login do Instagram ainda não está configurado no servidor (INSTAGRAM_APP_ID e INSTAGRAM_APP_SECRET).", "error"],
+  perfil: ["Escolha o político antes de conectar o Instagram.", "error"],
+  servicekey: ["Conectar contas exige a SUPABASE_SERVICE_ROLE_KEY no servidor.", "error"],
+  erro: ["Não foi possível concluir a conexão com o Instagram. Tente novamente.", "error"],
+};
 
 const META_MESSAGES: Record<string, [string, "success" | "error"]> = {
   ok: ["Conta da Meta autorizada. Agora escolha qual Página pertence a cada político.", "success"],
@@ -72,6 +91,8 @@ export function SourcesBoard({
   metaConfigured,
   metaPages,
   metaAccounts,
+  igLoginConfigured = false,
+  igAccounts = [],
   canEdit,
   maxSources,
   actions,
@@ -83,6 +104,8 @@ export function SourcesBoard({
   metaConfigured: boolean;
   metaPages: MetaPageOption[];
   metaAccounts: { profileId: string; pageId: string }[];
+  igLoginConfigured?: boolean;
+  igAccounts?: IgAccountRow[];
   canEdit: boolean;
   maxSources: number | null;
   actions?: SourcesActions;
@@ -99,6 +122,13 @@ export function SourcesBoard({
       const [msg, kind] = META_MESSAGES[m];
       if (kind === "success") toast.success(msg);
       else toast.error(msg);
+      router.replace("/painel/fontes", { scroll: false });
+    }
+    const ig = params.get("ig");
+    if (ig && IG_MESSAGES[ig]) {
+      const [msg, kind] = IG_MESSAGES[ig];
+      if (kind === "success") toast.success(msg);
+      else toast.error(msg, { duration: 10000 });
       router.replace("/painel/fontes", { scroll: false });
     }
   }, [params, router]);
@@ -143,6 +173,17 @@ export function SourcesBoard({
           </Button>
         </div>
       </div>
+
+      <InstagramLoginPanel
+        isDemo={isDemo}
+        row={meta.instagram}
+        configured={igLoginConfigured}
+        accounts={igAccounts}
+        profiles={profiles}
+        canEdit={canEdit}
+        call={call}
+        actions={actions}
+      />
 
       <MetaPanel
         isDemo={isDemo}
@@ -360,7 +401,7 @@ function MetaPanel({
     <Card className="grid gap-5 p-5 md:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="font-semibold">Instagram e Facebook</p>
+          <p className="font-semibold">Facebook (Página) e Instagram ligado à Página</p>
           <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
             Pela API oficial da Meta, o PULSO lê os <strong className="text-foreground">comentários nos posts do próprio político</strong> e as
             publicações em que ele foi <strong className="text-foreground">marcado</strong> no Instagram. Exige que o dono da conta (ou um
@@ -457,6 +498,104 @@ function MetaPanel({
           )}
         </div>
       )}
+    </Card>
+  );
+}
+
+function InstagramLoginPanel({
+  isDemo,
+  row,
+  configured,
+  accounts,
+  profiles,
+  canEdit,
+  call,
+  actions,
+}: {
+  isDemo: boolean;
+  row: SourceRow;
+  configured: boolean;
+  accounts: IgAccountRow[];
+  profiles: MonitoredProfile[];
+  canEdit: boolean;
+  call: (fn: () => Promise<ActionResult>) => Promise<boolean>;
+  actions?: SourcesActions;
+}) {
+  const [profileId, setProfileId] = React.useState(profiles[0]?.id ?? "");
+  const [pending, start] = React.useTransition();
+  const nameOf = (id: string) => profiles.find((p) => p.id === id)?.publicName ?? "Perfil removido";
+
+  return (
+    <Card className="grid gap-5 p-5 md:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-semibold">Instagram (login direto, sem Página)</p>
+          <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
+            Conecte a <strong className="text-foreground">conta profissional</strong> (Criador de conteúdo ou Empresa) do político entrando
+            direto com o Instagram, sem precisar de Página no Facebook. O PULSO lê os comentários dos posts dessa conta. Contas pessoais não
+            são aceitas pela API: no app do Instagram, mude para conta profissional (é grátis e não perde seguidores).
+          </p>
+        </div>
+        <StatusPill row={row} />
+      </div>
+
+      {accounts.length > 0 && (
+        <ul className="grid gap-2">
+          {accounts.map((a) => (
+            <li key={a.igUserId} className="flex flex-wrap items-center gap-3 rounded-lg border border-border px-3 py-2.5 text-sm">
+              <CheckCircle2 className="size-4 text-positive" />
+              <span className="font-medium">@{a.username || a.igUserId}</span>
+              <span className="text-xs text-muted-foreground">→ {nameOf(a.profileId)}</span>
+              {canEdit && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="ml-auto"
+                  disabled={pending}
+                  onClick={() => start(async () => void (await call(() => actions!.disconnectInstagram!(a.igUserId))))}
+                >
+                  <Unplug /> Desconectar
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {!configured && !isDemo ? (
+        <div className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed text-warning">
+          <p className="font-medium">O login do Instagram ainda não está configurado neste servidor.</p>
+          <p className="mt-1 text-warning/90">
+            No painel da Meta, no caso de uso do Instagram, escolha “configuração da API com login do Instagram”, cadastre o endereço de
+            retorno <code className="mx-1">/api/conectores/instagram/retorno</code> e copie o “ID do app do Instagram” e a “chave secreta
+            do app do Instagram” para a Vercel como INSTAGRAM_APP_ID e INSTAGRAM_APP_SECRET.
+          </p>
+        </div>
+      ) : canEdit && profiles.length > 0 ? (
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <div className="grid gap-1.5">
+            <label htmlFor="ig-profile" className="text-xs font-medium">
+              Político dono da conta
+            </label>
+            <NativeSelect id="ig-profile" value={profileId} onChange={(e) => setProfileId(e.target.value)}>
+              {profiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.publicName}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+          {isDemo ? (
+            <Button onClick={() => toast.info(DEMO_NOTE)}>Conectar com Instagram</Button>
+          ) : (
+            <Button asChild>
+              <a href={`/api/conectores/instagram/iniciar?perfil=${encodeURIComponent(profileId)}`}>Conectar com Instagram</a>
+            </Button>
+          )}
+        </div>
+      ) : profiles.length === 0 ? (
+        <p className="text-xs text-muted-foreground">Cadastre um perfil monitorado antes de conectar o Instagram.</p>
+      ) : null}
     </Card>
   );
 }

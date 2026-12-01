@@ -46,6 +46,8 @@ export default function DemoSourcesPage() {
       metaConfigured
       metaPages={[{ pageId: "1", pageName: "Prefeito João Silva (Página fictícia)", igUserId: "2", igUsername: "prefeitojoaosilva.demo" }]}
       metaAccounts={[{ profileId: DEMO_PROFILES[0].id, pageId: "1" }]}
+      igLoginConfigured
+      igAccounts={[{ profileId: DEMO_PROFILES[0].id, igUserId: "2", username: "prefeitojoaosilva.demo" }]}
       canEdit
       maxSources={11}
     />

@@ -150,3 +150,42 @@ test("Meta OAuth: usa config_id quando o app é do tipo Login para Empresas", as
   assert.equal(u.searchParams.get("scope"), null);
   delete process.env.META_CONFIG_ID;
 });
+
+test("Instagram login direto: troca código, lê conta e monta URL de autorização", async () => {
+  process.env.INSTAGRAM_APP_ID = "ig1";
+  process.env.INSTAGRAM_APP_SECRET = "s";
+  const { exchangeInstagramCode, instagramAuthUrl } = await import("../src/lib/connectors/instagram-login");
+  const auth = new URL(instagramAuthUrl("https://x.ex/cb", "st"));
+  assert.equal(auth.hostname, "www.instagram.com");
+  assert.match(auth.searchParams.get("scope") ?? "", /instagram_business_manage_comments/);
+  routes.push([/api\.instagram\.com\/oauth\/access_token/, { data: [{ access_token: "SHORT", user_id: 77 }] }]);
+  routes.push([/graph\.instagram\.com\/access_token/, { access_token: "LONG", expires_in: 5184000 }]);
+  routes.push([/graph\.instagram\.com\/v[\d.]+\/me\?/, { user_id: "77", username: "davi", account_type: "MEDIA_CREATOR" }]);
+  const r = await exchangeInstagramCode("abc", "https://x.ex/cb");
+  assert.equal(r.account.username, "davi");
+  assert.equal(r.token.token, "LONG");
+  assert.ok(new Date(r.token.expiresAt).getTime() > Date.now() + 50 * 864e5);
+});
+
+test("Instagram login direto: coleta comentários e renova token perto do vencimento", async () => {
+  process.env.INSTAGRAM_APP_ID = "ig1";
+  process.env.INSTAGRAM_APP_SECRET = "s";
+  routes.push([/refresh_access_token/, { access_token: "NOVO", expires_in: 5184000 }]);
+  routes.push([/\/me\/media/, { data: [{ id: "m9", timestamp: "2026-11-20T10:00:00+0000", permalink: "https://ig.ex/m9", comments_count: 1 }] }]);
+  routes.push([/m9\/comments/, { data: [{ id: "c9", text: "Cadê a iluminação da praça?", timestamp: "2026-11-21T10:00:00+0000", like_count: 2 }] }]);
+  let saved: Record<string, unknown> | null = null;
+  const out = await instagramConnector.collect({
+    profile,
+    config: { igAccounts: [{ profileId: "p1", igUserId: "77", username: "davi" }] },
+    secrets: { ig: { "77": { token: "VELHO", expiresAt: new Date(Date.now() + 3 * 864e5).toISOString() } } },
+    since,
+    saveSecrets: async (s) => {
+      saved = s;
+    },
+  });
+  assert.equal(out.length, 1);
+  assert.equal(out[0].externalId, "comment:c9");
+  assert.equal((saved as unknown as { ig: Record<string, { token: string }> }).ig["77"].token, "NOVO");
+  assert.ok(calls.some((c) => c.includes("access_token=NOVO")));
+  assert.equal(instagramConnector.missingConfig({ igAccounts: [{ profileId: "p1", igUserId: "77", username: "d" }] }, true), null);
+});

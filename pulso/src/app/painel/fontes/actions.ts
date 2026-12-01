@@ -139,3 +139,26 @@ export async function syncNow(sourceId?: string): Promise<ActionResult> {
     return { ok: false, error: "Falha inesperada na coleta." };
   }
 }
+
+/** Remove uma conta conectada pelo login direto do Instagram (e apaga o token). */
+export async function disconnectInstagramAccount(igUserId: string): Promise<ActionResult> {
+  if (!/^\d+$/.test(igUserId)) return { ok: false, error: "Conta inválida." };
+  const ctx = await requireOrg();
+  if (!canEdit(ctx.org.role)) return DENIED;
+  const admin = createAdminClient();
+  if (!admin) return { ok: false, error: "Desconectar exige SUPABASE_SERVICE_ROLE_KEY no servidor." };
+  const { data: conn } = await admin.from("social_connections").select("id, config").eq("organization_id", ctx.org.id).eq("source_id", "instagram").single();
+  if (!conn) return { ok: false, error: "Conexão não encontrada." };
+  const config = (conn.config ?? {}) as Record<string, unknown>;
+  const igAccounts = (Array.isArray(config.igAccounts) ? config.igAccounts : []).filter((a: { igUserId: string }) => a.igUserId !== igUserId);
+  const { data: sec } = await admin.from("connection_secrets").select("secrets").eq("connection_id", conn.id).maybeSingle();
+  const secrets = (sec?.secrets ?? {}) as Record<string, unknown>;
+  const ig = { ...((secrets.ig ?? {}) as Record<string, unknown>) };
+  delete ig[igUserId];
+  await admin.from("connection_secrets").upsert({ connection_id: conn.id, organization_id: ctx.org.id, secrets: { ...secrets, ig }, updated_at: new Date().toISOString() });
+  const stillConnected = igAccounts.length > 0 || (Array.isArray(config.accounts) && (config.accounts as { igUserId?: string }[]).some((a) => a.igUserId));
+  await admin.from("social_connections").update({ config: { ...config, igAccounts }, status: stillConnected ? "connected" : "not_connected" }).eq("id", conn.id);
+  await admin.from("audit_logs").insert({ organization_id: ctx.org.id, user_id: ctx.user.id, action: "connector.instagram_login_removed", entity: "social_connections" });
+  revalidatePath("/painel", "layout");
+  return { ok: true, message: "Instagram desconectado e autorização apagada." };
+}
